@@ -1,0 +1,62 @@
+# LARP 300 — LARC-style remote for the Lexicon 300
+
+A VST3 / AU / standalone editor for the Lexicon 300 (V3.x firmware), laid out after the
+LARC remote that shipped with the 300L: 2-line main display with L/R headroom LEDs,
+PROG/REG, 1–0 keypad, BANK · SETUP/VAR · STO · CTRL · MACH · MUTE · ENTER · PAGE,
+slider display line, six sliders and six slider display keys.
+
+## Build
+
+    git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git external/JUCE
+    cmake -B build -G Xcode
+    cmake --build build --config Release --target LARP300_VST3 LARP300_AU LARP300_Standalone
+
+Plugins are copied to `~/Library/Audio/Plug-Ins/{VST3,Components}`. The standalone app is in
+`build/LARP300_artefacts/Release/Standalone/`.
+
+## Hooking up the 300
+
+1. Pick the MIDI IN/OUT ports wired to the 300 in the strip under the console, and set SYS CH
+   to the 300's MIDI System channel (CTRL → MIDI page on the 300).
+2. On the 300 set Automation Mode to **SYSEX** if you want front-panel moves to show up in the
+   plugin (and be recorded as DAW automation).
+3. RESYNC reads the current setup, effects and values from the unit.
+
+The plugin opens the hardware port itself, so it does not depend on the DAW's SysEx routing.
+"ALSO VIA DAW MIDI OUT" additionally sends everything out of the plugin's MIDI output.
+Run only one instance per 300.
+
+## Using the console
+
+| Key | Action |
+| --- | --- |
+| SETUP | Setup mode. Page 1: PRE/REG sliders cue a setup, ENTER loads it; EFA/EFB; SOFT = the 300 soft knob. Pressing SETUP again toggles VAR (values under the slider names). |
+| PROG / REG | Program mode for the current machine. Press again to step through the bank; BANK jumps banks; a keypad digit loads that program in the bank. |
+| PAGE | Next page. PAGE then a digit jumps to that page. |
+| Slider keys | Select a slider (name + value in the main display). Press again for vernier (fine) mode on wide-range parameters. |
+| CTRL | Control mode (I/O, emphasis/SCMS, bypass/load, MIDI, maps, units, levels). |
+| MACH / MUTE | Toggle machine A/B (split setups) / bypass the current machine. |
+| Keypad + ENTER | In Setup page 1: type 101–325 (presets) or 1–50 (registers). Elsewhere: type a raw value for the selected slider. |
+
+Clicking the main display lets you override the detected algorithm (useful for effects loaded
+from registers if auto-detection fails). Keyboard: digits, Return, Esc, P/PgDn (page),
+arrows (select / nudge, Shift = ×10), Tab (MACH).
+
+## DAW automation
+
+Exposed parameters: Setup Select, Soft Knob, Bypass A/B, input levels/balances, mixes,
+cascade feedback, LFO rate, and 34 effect slots per machine ("FX A 00"…). Effect slot text
+follows whatever algorithm is running (e.g. `RTM 2.0s`). Restoring a session does **not**
+send anything to the 300; press SEND ALL to push the saved state.
+
+## Known limits / untested assumptions
+
+Written from the published MIDI spec without hardware at hand. Use MIDI LOG to see traffic.
+
+- The reply format to a single "Param Value" request is not published; the parser accepts
+  `param, LSB, MSB` or `LSB, MSB`.
+- Values travel as two 7-bit bytes (max 16383), so Dual Delays times above that can't be sent.
+- Meter data scaling is unpublished; the meters auto-range.
+- The internal order of effect presets (for fallback names) is assumed; the 300's own name
+  strings are used whenever it answers.
+- STO (storing registers) is not available over MIDI — store on the 300's front panel.
