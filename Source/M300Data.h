@@ -73,7 +73,7 @@ const std::map<int, ParamDef>& utilParams();
 const std::vector<Page>& controlPages();
 const std::vector<Page>& levelPages();
 
-struct Preset { int number; juce::String name; int alg; };
+struct Preset { int number; juce::String name; int alg; int effA = -1, effB = -1; }; // setups: alg = config
 const std::vector<Preset>& setupPresets();   // index 0-99
 const std::vector<Preset>& effectPresets();  // index 0-99 (assumed order)
 

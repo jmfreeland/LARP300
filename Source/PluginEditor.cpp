@@ -308,8 +308,13 @@ Larp300Editor::Larp300Editor (Larp300Processor& p) : AudioProcessorEditor (p), p
     resyncBtn.onClick = [this] { proc.resync(); flash ("READING 300", "PLEASE WAIT"); };
     sendAllBtn.onClick = [this] { proc.sendAll(); flash ("SENDING SESSION", "TO 300..."); };
     logBtn.setClickingTogglesState (true);
-    logBtn.onClick = [this] { logView.setVisible (logBtn.getToggleState()); lastLogSize = -1; };
-    for (auto* c : std::initializer_list<juce::Component*> { &nrpnToggle, &hostToggle, &rescanBtn, &resyncBtn, &sendAllBtn, &logBtn })
+    logBtn.onClick = [this] { if (logBtn.getToggleState()) showBrowser (false); logView.setVisible (logBtn.getToggleState()); lastLogSize = -1; };
+    browseBtn.setClickingTogglesState (true);
+    browseBtn.onClick = [this] { showBrowser (browseBtn.getToggleState()); };
+    browser.onClose = [this] { showBrowser (false); };
+    browser.onLoaded = [this] (const juce::String& a, const juce::String& b) { flash (a, b); };
+    console.addChildComponent (browser);
+    for (auto* c : std::initializer_list<juce::Component*> { &nrpnToggle, &hostToggle, &rescanBtn, &resyncBtn, &sendAllBtn, &logBtn, &browseBtn })
     {
         c->setWantsKeyboardFocus (false);
         console.addAndMakeVisible (*c);
@@ -375,10 +380,12 @@ void Larp300Editor::layoutConsole()
     y = 1064;
     nrpnToggle.setBounds (20, y, 64, 26);
     hostToggle.setBounds (86, y, 168, 26);
-    rescanBtn.setBounds (262, y, 84, 26);
-    resyncBtn.setBounds (352, y, 84, 26);
-    sendAllBtn.setBounds (442, y, 84, 26);
-    logBtn.setBounds (532, y, 88, 26);
+    rescanBtn.setBounds (262, y, 66, 26);
+    resyncBtn.setBounds (332, y, 66, 26);
+    sendAllBtn.setBounds (402, y, 70, 26);
+    logBtn.setBounds (476, y, 70, 26);
+    browseBtn.setBounds (550, y, 70, 26);
+    browser.setBounds (L::panel.reduced (4, 0).withTrimmedBottom (4));
     logView.setBounds (L::sldWin.getX(), L::sldWin.getY(), L::sldWin.getWidth(), L::keyY + L::keyH - L::sldWin.getY());
 }
 
@@ -972,14 +979,33 @@ void Larp300Editor::timerCallback()
             logView.moveCaretToEnd();
         }
     }
+    if (browser.isVisible() && blinkCounter % 4 == 0) browser.refresh();
     if (pagePending && juce::Time::getMillisecondCounterHiRes() > pagePendingUntil) pagePending = false;
     refreshDisplays();
     if (blinkCounter % 6 == 0) console.repaint (L::window.withTop (L::window.getBottom() - 30));
 }
 
+void Larp300Editor::showBrowser (bool show, bool setups)
+{
+    browseBtn.setToggleState (show, juce::dontSendNotification);
+    if (show)
+    {
+        if (logBtn.getToggleState()) { logBtn.setToggleState (false, juce::dontSendNotification); logView.setVisible (false); }
+        browser.showSetups (setups);
+        browser.setVisible (true);
+        browser.toFront (true);
+    }
+    else
+    {
+        browser.setVisible (false);
+        grabKeyboardFocus();
+    }
+}
+
 bool Larp300Editor::keyPressed (const juce::KeyPress& k)
 {
     const auto c = k.getTextCharacter();
+    if (c == 'b' || c == 'B') { showBrowser (! browser.isVisible(), mode != Mode::Program); return true; }
     if (c >= '0' && c <= '9') { digit (c - '0'); return true; }
     if (k == juce::KeyPress::returnKey) { enterKey(); return true; }
     if (k == juce::KeyPress::backspaceKey || k == juce::KeyPress::escapeKey) { entry.clear(); cueSetup = cueEffect = -1; refreshDisplays(); return true; }

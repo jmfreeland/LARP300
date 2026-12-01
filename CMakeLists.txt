@@ -28,7 +28,9 @@ target_sources(LARP300 PRIVATE
     Source/M300Protocol.cpp
     Source/DeviceLink.cpp
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/PresetBrowser.cpp
+    Source/PresetText.cpp)
 
 target_compile_definitions(LARP300 PUBLIC
     JUCE_WEB_BROWSER=0
@@ -50,7 +52,9 @@ target_sources(LARP300Snapshot PRIVATE
     Source/M300Protocol.cpp
     Source/DeviceLink.cpp
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/PresetBrowser.cpp
+    Source/PresetText.cpp)
 target_compile_definitions(LARP300Snapshot PRIVATE
     JucePlugin_Name="LARP 300" JucePlugin_Build_Standalone=0
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_MODAL_LOOPS_PERMITTED=1)
@@ -64,7 +68,9 @@ set(LARP300_CORE_SOURCES
     Source/M300Protocol.cpp
     Source/DeviceLink.cpp
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/PresetBrowser.cpp
+    Source/PresetText.cpp)
 foreach(tool LARP300Tests LARP300HwTest)
     juce_add_console_app(${tool} PRODUCT_NAME "${tool}")
     target_sources(${tool} PRIVATE ${LARP300_CORE_SOURCES})

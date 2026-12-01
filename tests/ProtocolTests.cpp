@@ -3,6 +3,7 @@
 //   ctest --test-dir build -C Release      or run LARP300Tests directly
 #include "../Source/PluginProcessor.h"
 #include "Fixtures.h"
+#include "../Source/PresetText.h"
 #include <iostream>
 
 using namespace m300;
@@ -205,6 +206,31 @@ int main()
         link.request (EffectA, proto::OpActiveEffect);
         pump (200);
         CHECK_EQ (link.snapshot().txCount, 2);
+    });
+
+    test ("preset tables match the unit's ROM", []
+    {
+        auto& e = effectPresets();
+        auto& s = setupPresets();
+        CHECK_EQ ((int) e.size(), 100);
+        CHECK_EQ ((int) s.size(), 100);
+        CHECK_EQ (e[29].number, 305);  CHECK_EQ (e[29].name, juce::String ("Contem-Plate")); // loaded + read back
+        CHECK_EQ (e[64].number, 615);  // NegativeFlng; there is no 616
+        CHECK_EQ (e[65].number, 701);  CHECK_EQ (e[65].name, juce::String ("Chamber"));
+        CHECK_EQ (e[97].number, 1);    CHECK_EQ (e[99].name, juce::String ("Panola"));
+        CHECK_EQ (s[76].number, 302);  CHECK_EQ (s[76].effA, 50); CHECK_EQ (s[76].effB, 78);  // Dual Delays + Joe's B&G
+        CHECK_EQ (s[90].effB, 64);     // JetVerb uses NegativeFlng (manual misprints 616)
+        for (int i = 0; i < 100; ++i)
+        {
+            if (s[(size_t) i].alg == 0) { CHECK_EQ (s[(size_t) i].effA, i); CHECK_EQ (s[(size_t) i].effB, -1); }
+            else { CHECK (s[(size_t) i].effA >= 50); CHECK (s[(size_t) i].effB >= 50); }
+        }
+    });
+
+    test ("every factory preset has a manual description", []
+    {
+        for (auto& p : setupPresets())  CHECK (juce::String (setupDescription (p.number)).length() > 5);
+        for (auto& p : effectPresets()) CHECK (juce::String (effectDescription (p.number)).length() > 5);
     });
 
     // ------------------------------------------------------------ link + processor

@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "DotMatrix.h"
+#include "PresetBrowser.h"
 
 class ConsoleLookAndFeel : public juce::LookAndFeel_V4
 {
@@ -108,6 +109,10 @@ private:
     void refreshPorts();
     void showAlgorithmMenu();
     void mouseDown (const juce::MouseEvent&) override;
+public:
+    void showBrowser (bool show, bool setups = true);
+    void browseTo (bool setups, int index) { browser.select (setups, index); }
+private:
 
     Larp300Processor& proc;
     ConsoleLookAndFeel lnf;
@@ -126,7 +131,9 @@ private:
 
     juce::ComboBox midiIn, midiOut, sysCh;
     juce::ToggleButton nrpnToggle { "NRPN" }, hostToggle { "ALSO VIA DAW MIDI OUT" };
-    juce::TextButton rescanBtn { "RESCAN" }, resyncBtn { "RESYNC" }, sendAllBtn { "SEND ALL" }, logBtn { "MIDI LOG" };
+    juce::TextButton rescanBtn { "RESCAN" }, resyncBtn { "RESYNC" }, sendAllBtn { "SEND ALL" }, logBtn { "MIDI LOG" },
+                     browseBtn { "BROWSE" };
+    PresetBrowser browser { proc };
     juce::TextEditor logView;
     juce::Array<juce::MidiDeviceInfo> inDevices, outDevices;
 

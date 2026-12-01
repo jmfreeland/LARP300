@@ -382,56 +382,58 @@ const std::vector<Page>& levelPages() { return controlPages(); }
 
 const std::vector<Preset>& setupPresets()
 {
+    // Read from a V3 unit's ROM (Preset Setup requests, opcode 0x04): number, name, config, and the
+    // effect indexes it loads into machines A and B (-1 = unused).
     static const std::vector<Preset> v {
-        {101,"Large Hall",0},{102,"Medium Hall",0},{103,"Small Hall",0},{104,"*Church",0},{105,"*Rooms",0},
-        {106,"RehursalRoom",0},{107,"*Chamber",0},{108,"LiveDrumRoom",0},{109,"*Studio A",0},{110,"*Studio B",0},
-        {111,"*Brick Wall",0},{112,"*Deep End",0},{113,"Oil Tanker",0},{114,"*Synth Hall",0},{115,"Dance Hall",0},
-        {116,"*Ambience",0},{117,"In A Room",0},{118,"Stairwell",0},{119,"*Hangar",0},{120,"MarbleFoyer",0},
-        {121,"EarlyReflect",0},{122,"Lecture Hall",0},{123,"*CarInterior",0},{124,"Score Stage",0},{125,"Gate It!!",0},
-        {126,"*Rich Plate",0},{127,"Glossy Plate",0},{128,"Warm Plate",0},{129,"Perc Plate",0},{130,"Contem-Plate",0},
-        {131,"*EKO Plate",0},{132,"Bright Plate",0},{133,"*Round Plate",0},{134,"StereoAdjust",0},{135,"Phase Invert",0},
-        {136,"2 Frame Dly",0},{137,"3 Frame Dly",0},{138,"4 Frame Dly",0},{139,"MS Decode",0},{140,"*MultiEchoes",0},
-        {141,"LFO Panner",0},{142,"Telephone",0},{143,"*Stereo Shift",0},{144,"Octave Down",0},{145,"Vox Chorus",0},
-        {146,"Pole Flange",0},{147,"Bulkie Roll",0},{148,"Heavy Roll",0},{149,"*Going, Going",0},{150,"Zorch!",0},
-        {201,"Rev/Rev",1},{202,"Rev/Dly",1},{203,"Rev/Pch",1},{204,"Rev/Comp",1},{205,"Dly/Dly",1},
-        {206,"*Dly/Pch",1},{207,"Dly/Comp",1},{208,"*Pch/Pch",1},{209,"Pch/Comp",1},{210,"Comp/Comp",1},
-        {211,"Slow Spin",1},{212,"WideFlang",1},{213,"X-Traffic",1},{214,"*GearUp",1},{215,"TwoRooms",1},
-        {216,"TwoHalls",1},{217,"*Verbs",1},{218,"*RevPan",1},{219,"Up&Down",1},{220,"MyGuitar",1},
-        {221,"EnvSpooge",1},{222,"Flng&Dlys",1},{223,"*Dly Daze",1},{224,"Clusters",1},{225,"2 Flanges",1},
-        {301,"Rev->*Dly",2},{302,"*Dly->*Rev",2},{303,"Rev->Pch",2},{304,"Pch->Rev",2},{305,"Rev->Comp",2},
-        {306,"Comp->Rev",2},{307,"Dly->Pch",2},{308,"Pch->*Dly",2},{309,"*Dly->Comp",2},{310,"Comp->*Dly",2},
-        {311,"Pch->Comp",2},{312,"*SurrVerb",2},{313,"*V3Comp",2},{314,"V3Chamber",2},{315,"*SpaceOut",2},
-        {316,"*JetVerb",2},{317,"BigBricks",2},{318,"Rev->EKOz",2},{319,"Rev->Korus",2},{320,"Over!Top",2},
-        {321,"GuitarXP",2},{322,"*EKO->Faze",2},{323,"Verb->Down",2},{324,"*The Sky",2},{325,"Spinola",2} };
+        {101,"Large Hall",0,0,-1},{102,"Medium Hall",0,1,-1},{103,"Small Hall",0,2,-1},{104,"*Church",0,3,-1},{105,"*Rooms",0,4,-1},
+        {106,"RehursalRoom",0,5,-1},{107,"*Chamber",0,6,-1},{108,"LiveDrumRoom",0,7,-1},{109,"*Studio A",0,8,-1},{110,"*Studio B",0,9,-1},
+        {111,"*Brick Wall",0,10,-1},{112,"*Deep End",0,11,-1},{113,"Oil Tanker",0,12,-1},{114,"*Synth Hall",0,13,-1},{115,"Dance Hall",0,14,-1},
+        {116,"*Ambience",0,15,-1},{117,"In A Room",0,16,-1},{118,"Stairwell",0,17,-1},{119,"*Hangar",0,18,-1},{120,"MarbleFoyer",0,19,-1},
+        {121,"EarlyReflect",0,20,-1},{122,"Lecture Hall",0,21,-1},{123,"*CarInterior",0,22,-1},{124,"Score Stage",0,23,-1},{125,"Gate It!!",0,24,-1},
+        {126,"*Rich Plate",0,25,-1},{127,"Glossy Plate",0,26,-1},{128,"Warm Plate",0,27,-1},{129,"Perc Plate",0,28,-1},{130,"Contem-Plate",0,29,-1},
+        {131,"*EKO Plate",0,30,-1},{132,"Bright Plate",0,31,-1},{133,"*Round Plate",0,32,-1},{134,"StereoAdjust",0,33,-1},{135,"Phase Invert",0,34,-1},
+        {136,"2 Frame Dly",0,35,-1},{137,"3 Frame Dly",0,36,-1},{138,"4 Frame Dly",0,37,-1},{139,"MS Decode",0,38,-1},{140,"*MultiEchoes",0,39,-1},
+        {141,"LFO Panner",0,40,-1},{142,"Telephone",0,41,-1},{143,"*StereoShift",0,42,-1},{144,"Octave Down",0,43,-1},{145,"Vox Chorus",0,44,-1},
+        {146,"Pole Flange",0,45,-1},{147,"Bulkie Roll",0,46,-1},{148,"Heavy Roll",0,47,-1},{149,"*Going,Going",0,48,-1},{150,"Zorch!",0,49,-1},
+        {201,"Rev/Rev",1,65,66},{202,"Rev/Dly",1,67,56},{203,"Rev/Pch",1,69,86},{204,"Rev/Comp",1,71,95},{205,"Dly/Dly",1,58,61},
+        {206,"*Dly/Pch",1,50,88},{207,"Dly/Comp",1,51,96},{208,"*Pch/Pch",1,87,90},{209,"Pch/Comp",1,94,96},{210,"Comp/Comp",1,95,96},
+        {211,"Slow Spin",1,56,58},{212,"WideFlang",1,54,55},{213,"X-Traffic",1,61,59},{214,"*GearUp",1,87,89},{215,"TwoRooms",1,79,73},
+        {216,"TwoHalls",1,84,74},{217,"*Verbs",1,81,75},{218,"*RevPan",1,71,72},{219,"Up&Down",1,91,92},{220,"MyGuitar",1,86,63},
+        {221,"EnvSpooge",1,63,57},{222,"Flng&Dlys",1,64,51},{223,"*Dly Daze",1,53,52},{224,"Clusters",1,61,53},{225,"2 Flanges",1,55,88},
+        {301,"Rev->*Dly",2,65,50},{302,"*Dly->*Rev",2,50,78},{303,"Rev->Pch",2,71,86},{304,"Pch->Rev",2,88,67},{305,"Rev->Comp",2,69,95},
+        {306,"Comp->Rev",2,96,73},{307,"Dly->Pch",2,58,85},{308,"Pch->*Dly",2,94,52},{309,"*Dly->Comp",2,53,95},{310,"Comp->*Dly",2,95,62},
+        {311,"Pch->Comp",2,86,95},{312,"*SurrVerb",2,84,98},{313,"*V3Comp",2,98,95},{314,"V3Chamber",2,65,97},{315,"*SpaceOut",2,75,53},
+        {316,"*JetVerb",2,76,64},{317,"BigBricks",2,77,96},{318,"Rev->EKOz",2,74,61},{319,"REV->Korus",2,70,58},{320,"Over!Top",2,54,55},
+        {321,"GuitarXP",2,60,56},{322,"*EKO->Faze",2,89,57},{323,"Verb->Down",2,84,90},{324,"*The Sky",2,88,59},{325,"Spinola",2,58,99} };
     return v;
 }
 
 const std::vector<Preset>& effectPresets()
 {
-    // Assumed internal order (index 0-99); names are fallbacks — the 300's own strings win.
+    // Read from a V3 unit's ROM (Preset Effect requests, opcode 0x05), index 0-99 = Effect Select
+    // value. 0-49 load in Single setups, 50-99 in split setups. The manual's split list is wrong here:
+    // there is no 616, and 011 Panola exists.
     static const std::vector<Preset> v {
         {101,"Large Hall",0},{102,"Medium Hall",0},{103,"Small Hall",0},{104,"*Church",0},{105,"*Rooms",0},
-        {106,"RehursalRoom",0},{107,"*Chamber",0},{108,"LiveDrumRoom",0},{109,"*Studio A",0},{110,"*Studio B",0},
+        {106,"RehursalRoom",0},{107,"*Chamber",0},{108,"LiveDrumroom",0},{109,"*Studio A",0},{110,"*Studio B",0},
         {111,"*Brick Wall",0},{112,"*Deep End",0},{113,"Oil Tanker",0},{114,"*Synth Hall",0},{115,"Dance Hall",0},
         {201,"*Ambience",1},{202,"In A Room",1},{203,"Stairwell",1},{204,"*Hangar",1},{205,"MarbleFoyer",1},
         {206,"EarlyReflect",1},{207,"Lecture Hall",1},{208,"*CarInterior",1},{209,"Score Stage",1},{210,"Gate It!!",1},
-        {301,"*Rich Plate",2},{302,"Glossy Plate",2},{303,"Warm Plate",2},{304,"Perc Plate",2},
-        {305,"Contem-Plate",2},{306,"*EKO Plate",2},{307,"Bright Plate",2},{308,"*Round Plate",2},
-        {401,"StereoAdjust",3},{402,"Phase Invert",3},{403,"2 Frame Dly",3},{404,"3 Frame Dly",3},
-        {405,"4 Frame Dly",3},{406,"MS Decode",3},{407,"*MultiEchoes",3},{408,"LFO Panner",3},{409,"Telephone",3},
-        {501,"*Stereo Shift",4},{502,"Octave Down",4},{503,"Vox Chorus",4},{504,"Pole Flange",4},
-        {505,"Bulkie Roll",4},{506,"Heavy Roll",4},{507,"*Going, Going",4},{508,"Zorch!",4},
-        {601,"*Dual Delays",5},{602,"Space Delays",5},{603,"*PingoPongo",5},{604,"*3VoiceDlys",5},
-        {605,"OverTheTop1",5},{606,"OverTheTop2",5},{607,"LFO:FazeDlys",5},{608,"Env:Phazer",5},
-        {609,"Chorus",5},{610,"*Sky Delays",5},{611,"LFO:Pan&Faze",5},{612,"Chorus+EKOz",5},
-        {613,"*Wall Slaps",5},{614,"Env:Peak",5},{615,"NegativeFlng",5},{616,"Negative Flang",5},
-        {701,"Chamber",6},{702,"Key Chamber",6},{703,"Drum Chamber",6},{704,"Drum Plate",6},{705,"Guitar Room",6},
-        {706,"Big & Short",6},{707,"\"U\"Chamber",6},{708,"*\"L\"Chamber",6},{709,"Basement",6},{710,"Big Hall",6},
+        {301,"*Rich Plate",2},{302,"Glossy Plate",2},{303,"Warm Plate",2},{304,"Perc Plate",2},{305,"Contem-Plate",2},
+        {306,"*EKO Plate",2},{307,"Bright Plate",2},{308,"*Round Plate",2},{401,"StereoAdjust",3},{402,"Phase Invert",3},
+        {403,"2 Frame Dly",3},{404,"3 Frame Dly",3},{405,"4 Frame Dly",3},{406,"MS Decode",3},{407,"*MultiEchoes",3},
+        {408,"LFO Panner",3},{409,"Telephone",3},{501,"*StereoShift",4},{502,"Octave Down",4},{503,"Vox Chorus",4},
+        {504,"Pole Flange",4},{505,"Bulkie Roll",4},{506,"Heavy Roll",4},{507,"*Going,Going",4},{508,"Zorch!",4},
+        {601,"*Dual Delays",5},{602,"Space Delays",5},{603,"*Pingo Pongo",5},{604,"*3Voice Dlys",5},{605,"OverTheTop1",5},
+        {606,"OverTheTop2",5},{607,"LFO:FazeDlys",5},{608,"Env:Phazer",5},{609,"Chorus",5},{610,"*Sky Delays",5},
+        {611,"LFO:Pan&Faze",5},{612,"Chorus+EKOz",5},{613,"*Wall Slaps",5},{614,"Env:Peak",5},{615,"NegativeFlng",5},
+        {701,"Chamber",6},{702,"Key Chamber",6},{703,"Drum Chamber",6},{704,"Plate",6},{705,"Guitar Room",6},
+        {706,"Big & Short",6},{707,"\"U\"Chamber",6},{708,"*'L'chamber",6},{709,"Basement",6},{710,"Big Hall",6},
         {711,"*Great Room",6},{712,"*Great Hall",6},{713,"Big Bricks",6},{714,"*Joe's B&G",6},{715,"Joe's Garage",6},
         {716,"Sizzle City",6},{717,"*Drum Rooms",6},{718,"*BigBathroom",6},{719,"*Delay Room",6},{720,"Recital Hall",6},
         {801,"Mono Shift",7},{802,"Guit Shift",7},{803,"*Up Shift",7},{804,"Sky Down",7},{805,"Env*EKOShift",7},
         {806,"Echo Down",7},{807,"HalfStepsUp",7},{808,"HalfStepsDn",7},{809,"Octave Down",7},{810,"Vocal Shift",7},
-        {901,"EZ Comp2:1",8},{902,"DrumComp3:1",8},{1,"PONS+Dither",9},{10,"*Small St Adj",10} };
+        {901,"EZ Comp 2:1",8},{902,"DrumComp 3:1",8},{1,"PONS+Dither",9},{10,"*SmallStAdj",10},{11,"Panola",10} };
     return v;
 }
 
