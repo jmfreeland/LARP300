@@ -14,9 +14,11 @@ static juce::MidiMessage sysex (std::initializer_list<int> body)
 
 juce::MidiMessage paramSet (int sysCh, int domain, int param, int value)
 {
+    // Verified on hardware: a Param Set carries the value MSB first (the 300's own value replies
+    // are LSB first). F0 06 03 20 03 00 00 3B F7 sets Effect A param 0 to 59.
     value = juce::jlimit (0, kMaxWireValue, value);
     return sysex ({ kLexiconId, kM300Id, (ParamData << 4) | (sysCh & 0x0F), (0 << 4) | (domain & 0x0F),
-                    param, value & 0x7F, (value >> 7) & 0x7F });
+                    param, (value >> 7) & 0x7F, value & 0x7F });
 }
 
 juce::MidiMessage request (int sysCh, int domain, int opcode, int arg, bool withArg)
@@ -123,17 +125,20 @@ Parsed parse (const u8* d, int n)
     switch (cls)
     {
         case ParamData:
-            if (n >= 7 && p.subclass == 0)
+            // Verified on a V3 unit: the 300 answers Param Value / Limit / Count requests with
+            // class 2 messages whose subclass says what they carry:
+            //   0 = set (what we send; also front-panel automation), 1 = value reply,
+            //   2 = limit reply, 3 = count reply.   e.g. F0 06 03 20 13 00 3B 00 F7 = EffA p0 = 59
+            if (n < 7) { p.kind = Parsed::Unknown; return p; }
+            p.param = d[4];
+            p.value = d[5] | (d[6] << 7);
+            switch (p.subclass)
             {
-                p.kind = Parsed::ParamValue;
-                p.param = d[4];
-                p.value = d[5] | (d[6] << 7);
+                case 0: case 1: p.kind = Parsed::ParamValue; break;
+                case 2:         p.kind = Parsed::ParamLimit; break;
+                case 3:         p.kind = Parsed::ParamCount; break;
+                default:        p.kind = Parsed::Unknown; break;
             }
-            else if (n >= 7 && p.subclass == 1)
-            {
-                p.kind = Parsed::ParamLimit; p.param = d[4]; p.value = d[5] | (d[6] << 7);
-            }
-            else p.kind = Parsed::Unknown;
             return p;
 
         case ActiveBulk:

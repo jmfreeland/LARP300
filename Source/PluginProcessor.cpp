@@ -233,6 +233,14 @@ void Larp300Processor::timerCallback()
 
     if (resyncDue > 0 && t >= resyncDue) { resyncDue = 0; resync(); }
 
+    // Keepalive: the 300 never transmits on its own, so poll the current setup. This keeps the
+    // ONLINE indicator alive and catches front-panel setup changes even with automation OFF.
+    if (t >= nextKeepalive)
+    {
+        nextKeepalive = t + kKeepaliveMs;
+        if (link.hasOutput()) link.requestValue (Run, 0, true);
+    }
+
     if (sendAllStage2 > 0 && t >= sendAllStage2)
     {
         sendAllStage2 = 0;
@@ -323,9 +331,16 @@ void Larp300Processor::onDeviceMessage (const P& p)
             int param = p.param;
             if (param < 0) break;
             pushFromDevice (p.domain, param, p.value);
-            // Front-panel setup/effect/config change => re-read everything
+            // Front-panel setup/effect/config change => re-read everything. Only on an actual
+            // change: resync itself requests these values, so resyncing on every reply would loop.
             if ((p.domain == Run && param == 0) || (p.domain == Setup && (param == 12 || param == 13 || param == 14)))
-                scheduleResync (600);
+            {
+                const int k = DeviceLink::key (p.domain, param);
+                auto it = structural.find (k);
+                const bool changed = it != structural.end() && it->second != p.value;
+                structural[k] = p.value;
+                if (changed) scheduleResync (600);
+            }
             break;
         }
         case P::ActiveEffect:

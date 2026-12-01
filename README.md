@@ -26,6 +26,18 @@ The plugin opens the hardware port itself, so it does not depend on the DAW's Sy
 "ALSO VIA DAW MIDI OUT" additionally sends everything out of the plugin's MIDI output.
 Run only one instance per 300.
 
+## Tests
+
+    cmake --build build --config Release --target LARP300Tests LARP300HwTest
+    ctest --test-dir build -C Release                  # offline: parser/encoder vs bytes captured from a real 300
+    build/LARP300HwTest_artefacts/Release/LARP300HwTest --list
+    build/LARP300HwTest_artefacts/Release/LARP300HwTest --port 10 --ch 1 [--tables] [--write] [--nrpn]
+
+`LARP300HwTest` runs the real processor against the unit: inquiry, resync, single reads vs the bulk
+dump, value strings, idle keepalive. `--tables` compares every limit the 300 reports with M300Data;
+`--write` nudges one small and one wide-range Effect A parameter by one step and restores them.
+New reply captures (`--verbose` prints the log) go in `tests/Fixtures.h`.
+
 ## Using the console
 
 | Key | Action |
@@ -53,8 +65,10 @@ send anything to the 300; press SEND ALL to push the saved state.
 
 Written from the published MIDI spec without hardware at hand. Use MIDI LOG to see traffic.
 
-- The reply format to a single "Param Value" request is not published; the parser accepts
-  `param, LSB, MSB` or `LSB, MSB`.
+- Verified on a V3 unit: value/limit/count replies are class 2 messages with subclass 1/2/3
+  (`F0 06 03 2c sd pp LSB MSB F7`); a Param Set carries its value **MSB first**; limits are
+  value counts (max + 1); the 300 answers the device inquiry only on its system channel (not 7F),
+  sends nothing unprompted (LARP polls every 5 s), and NACKs meter requests.
 - Values travel as two 7-bit bytes (max 16383), so Dual Delays times above that can't be sent.
 - Meter data scaling is unpublished; the meters auto-range.
 - The internal order of effect presets (for fallback names) is assumed; the 300's own name

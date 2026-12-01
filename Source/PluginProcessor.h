@@ -76,6 +76,9 @@ private:
     double resyncDue = 0;
     double sendAllStage2 = 0;
     int algOverride[2] { -1, -1 };
+    std::map<int, int> structural;     // last seen setup / config / effect selections (resync on change)
+    double nextKeepalive = 0;
+    static constexpr double kKeepaliveMs = 5000; // the 300 sends nothing unprompted; poll so ONLINE stays true
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Larp300Processor)
 };

@@ -31,10 +31,10 @@ public:
     // ---- Outgoing ----------------------------------------------------------
     void sendParam (int domain, int param, int value);     // coalesced
     void request (int domain, int opcode, int arg = 0, bool withArg = false);
-    void requestValue (int domain, int param);
+    void requestValue (int domain, int param, bool quiet = false); // quiet: keep it (and its reply) out of the log
     void requestValueString (int domain, int param, bool longForm = false);
     void sendInquiry();
-    void sendRaw (const juce::MidiMessage& m);
+    void sendRaw (const juce::MidiMessage& m, bool quiet = false);
     void popHostMessages (juce::MidiBuffer& out); // audio thread, non-blocking
 
     // ---- Model -------------------------------------------------------------
@@ -71,11 +71,14 @@ public:
 
     void addLog (const juce::String& s);
 
+    // Feed a message through the normal receive path (tests / tools; any thread).
+    void injectIncoming (const juce::MidiMessage& m) { handleIncomingMidiMessage (nullptr, m); }
+
 private:
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
     void run() override;
     void handleAsyncUpdate() override;
-    void transmit (const juce::MidiMessage& m);
+    void transmit (const juce::MidiMessage& m, bool quiet);
     void apply (const m300::proto::Parsed& p);
 
     juce::String inId, outId;
@@ -84,7 +87,9 @@ private:
     mutable juce::CriticalSection portLock;
 
     juce::CriticalSection queueLock;
-    std::deque<juce::MidiMessage> queue;
+    struct Out { juce::MidiMessage m; bool quiet = false; };
+    std::deque<Out> queue;
+    std::map<int, int> quietReplies;      // key -> outstanding quiet value requests (message thread + sender)
     std::map<int, int> pendingParams;     // key -> value (coalesced)
     std::deque<int> pendingParamOrder;
     juce::WaitableEvent wake;

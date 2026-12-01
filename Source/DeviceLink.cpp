@@ -67,14 +67,15 @@ void DeviceLink::request (int domain, int opcode, int arg, bool withArg)
     sendRaw (proto::request (sysChannel.load(), domain, opcode, arg, withArg));
 }
 
-void DeviceLink::requestValue (int domain, int param)
+void DeviceLink::requestValue (int domain, int param, bool quiet)
 {
     {
         const juce::ScopedLock sl (modelLock);
         valueRequestFifo.push_back (key (domain, param));
         while (valueRequestFifo.size() > 64) valueRequestFifo.pop_front();
+        if (quiet) ++quietReplies[key (domain, param)];
     }
-    request (domain, proto::OpParamValue, param, true);
+    sendRaw (proto::request (sysChannel.load(), domain, proto::OpParamValue, param, true), quiet);
 }
 
 void DeviceLink::requestValueString (int domain, int param, bool longForm)
@@ -84,12 +85,12 @@ void DeviceLink::requestValueString (int domain, int param, bool longForm)
 
 void DeviceLink::sendInquiry() { sendRaw (proto::deviceInquiry (sysChannel.load())); }
 
-void DeviceLink::sendRaw (const juce::MidiMessage& m)
+void DeviceLink::sendRaw (const juce::MidiMessage& m, bool quiet)
 {
     {
         const juce::ScopedLock sl (queueLock);
         if (queue.size() > 2000) queue.pop_front();
-        queue.push_back (m);
+        queue.push_back ({ m, quiet });
     }
     wake.signal();
 }
@@ -99,7 +100,7 @@ void DeviceLink::run()
     while (! threadShouldExit())
     {
         juce::MidiMessage next;
-        bool have = false;
+        bool have = false, quiet = false;
         {
             const juce::ScopedLock sl (queueLock);
             // Parameter sets take priority so faders feel immediate.
@@ -116,7 +117,7 @@ void DeviceLink::run()
                     {
                         // NRPN goes out on the machine/system channel: 99, 98, 6, 38 in order
                         auto ccs = proto::nrpn (sysChannel.load() + 1, domain, param, value);
-                        for (int i = (int) ccs.size() - 1; i >= 1; --i) queue.push_front (ccs[(size_t) i]);
+                        for (int i = (int) ccs.size() - 1; i >= 1; --i) queue.push_front ({ ccs[(size_t) i], false });
                         next = ccs[0];
                     }
                     else next = proto::paramSet (sysChannel.load(), domain, param, value);
@@ -125,14 +126,15 @@ void DeviceLink::run()
             }
             if (! have && ! queue.empty())
             {
-                next = queue.front();
+                next = queue.front().m;
+                quiet = queue.front().quiet;
                 queue.pop_front();
                 have = true;
             }
         }
         if (have)
         {
-            transmit (next);
+            transmit (next, quiet);
             wait (juce::jmax (1, gapMs.load()));
         }
         else
@@ -140,7 +142,7 @@ void DeviceLink::run()
     }
 }
 
-void DeviceLink::transmit (const juce::MidiMessage& m)
+void DeviceLink::transmit (const juce::MidiMessage& m, bool quiet)
 {
     {
         const juce::ScopedLock sl (portLock);
@@ -155,7 +157,7 @@ void DeviceLink::transmit (const juce::MidiMessage& m)
         const juce::ScopedLock sl (modelLock);
         ++model.txCount;
     }
-    addLog ("-> " + proto::toHex (m.getRawData(), m.getRawDataSize()));
+    if (! quiet) addLog ("-> " + proto::toHex (m.getRawData(), m.getRawDataSize()));
 }
 
 void DeviceLink::popHostMessages (juce::MidiBuffer& out)
@@ -187,7 +189,18 @@ void DeviceLink::handleAsyncUpdate()
     for (auto& m : msgs)
     {
         auto p = proto::parse (m.getSysExData(), m.getSysExDataSize());
-        addLog ("<- " + proto::toHex (m.getRawData(), m.getRawDataSize()));
+        bool quiet = false;
+        if (p.kind == proto::Parsed::ParamValue && p.param >= 0)
+        {
+            const juce::ScopedLock sl (modelLock);
+            auto it = quietReplies.find (key (p.domain, p.param));
+            if (it != quietReplies.end())
+            {
+                quiet = true;
+                if (--it->second <= 0) quietReplies.erase (it);
+            }
+        }
+        if (! quiet) addLog ("<- " + proto::toHex (m.getRawData(), m.getRawDataSize()));
         apply (p);
         if (onMessage) onMessage (p);
     }

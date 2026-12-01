@@ -55,3 +55,26 @@ target_compile_definitions(LARP300Snapshot PRIVATE
     JucePlugin_Name="LARP 300" JucePlugin_Build_Standalone=0
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(LARP300Snapshot PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+
+# ---- Tests ---------------------------------------------------------------------------
+# Offline protocol/processor tests against bytes captured from a real 300:  ctest --test-dir build -C Release
+# Hardware test (needs the 300 connected):  LARP300HwTest --list, then --port N [--ch 1] [--write] [--tables]
+set(LARP300_CORE_SOURCES
+    Source/M300Data.cpp
+    Source/M300Protocol.cpp
+    Source/DeviceLink.cpp
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp)
+foreach(tool LARP300Tests LARP300HwTest)
+    juce_add_console_app(${tool} PRODUCT_NAME "${tool}")
+    target_sources(${tool} PRIVATE ${LARP300_CORE_SOURCES})
+    target_compile_definitions(${tool} PRIVATE
+        JucePlugin_Name="LARP 300" JucePlugin_Build_Standalone=0
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(${tool} PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+endforeach()
+target_sources(LARP300Tests PRIVATE tests/ProtocolTests.cpp)
+target_sources(LARP300HwTest PRIVATE tools/HwTest.cpp)
+
+enable_testing()
+add_test(NAME protocol COMMAND LARP300Tests)
