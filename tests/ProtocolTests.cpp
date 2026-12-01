@@ -161,6 +161,30 @@ int main()
         CHECK (true);
     });
 
+    test ("string requests only where the 300 supports them", []
+    {
+        CHECK (proto::stringRequestSupported (EffectA, false));
+        CHECK (proto::stringRequestSupported (EffectB, true));
+        CHECK (proto::stringRequestSupported (Setup, false));
+        CHECK (! proto::stringRequestSupported (Setup, true));     // Setup 13 long: never answered
+        CHECK (! proto::stringRequestSupported (Run, false));      // Run 2 short: MIDI GENERAL ERROR on the unit
+        CHECK (! proto::stringRequestSupported (Utility, false));
+        CHECK (! proto::stringRequestSupported (ModA, false));
+    });
+
+    test ("link: unsupported string requests are never transmitted", []
+    {
+        DeviceLink link;
+        link.requestValueString (Run, 2, false);
+        link.requestValueString (Run, 0, true);
+        link.requestValueString (Setup, 13, true);
+        pump (200);
+        CHECK_EQ (link.snapshot().txCount, 0);
+        link.requestValueString (EffectA, 0, false);
+        pump (200);
+        CHECK_EQ (link.snapshot().txCount, 1);
+    });
+
     // ------------------------------------------------------------ link + processor
     test ("link: replies land in the model and mark the unit online", []
     {

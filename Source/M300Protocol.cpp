@@ -44,6 +44,11 @@ std::vector<juce::MidiMessage> nrpn (int midiCh, int domain, int param, int valu
              juce::MidiMessage::controllerEvent (ch, 38, value & 0x7F) };
 }
 
+bool stringRequestSupported (int domain, bool longForm)
+{
+    return domain == 3 || domain == 4 || (domain == 2 && ! longForm);
+}
+
 std::vector<u8> denibblize (const u8* d, int n)
 {
     std::vector<u8> out;

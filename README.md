@@ -70,7 +70,11 @@ Written from the published MIDI spec without hardware at hand. Use MIDI LOG to s
   value counts (max + 1); the 300 answers the device inquiry only on its system channel (not 7F),
   sends nothing unprompted (LARP polls every 5 s), and NACKs meter requests.
 - Values travel as two 7-bit bytes (max 16383), so Dual Delays times above that can't be sent.
-- Meter data scaling is unpublished; the meters auto-range.
+- The headroom meters stay dark: the unit NACKs or ignores meter requests.
+- The main display is built by LARP from parameter data; the 300 does not send its own LCD
+  contents over MIDI (the spec's display messages are for Lexicon's Mac GUI only).
+- Name/value strings are only requested for Effect A/B and short Setup strings; other string
+  requests make the 300 show "MIDI GENERAL ERROR", so LARP formats those values itself.
 - The internal order of effect presets (for fallback names) is assumed; the 300's own name
   strings are used whenever it answers.
 - STO (storing registers) is not available over MIDI — store on the 300's front panel.

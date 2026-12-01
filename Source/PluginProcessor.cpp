@@ -266,10 +266,7 @@ void Larp300Processor::resync()
     link.setAlgorithm (1, -1);
     link.sendInquiry();
     link.requestValue (Run, 0);
-    link.requestValueString (Run, 0, true);
     for (int p : { 12, 13, 14, 4, 5, 6, 7, 8, 9, 10, 11, 18, 19 }) link.requestValue (Setup, p);
-    link.requestValueString (Setup, 13, true);
-    link.requestValueString (Setup, 14, true);
     link.request (EffectA, proto::OpActiveEffect);
     link.request (EffectB, proto::OpActiveEffect);
     for (int p : { 48, 49, 7, 8 }) link.requestValue (Utility, p);

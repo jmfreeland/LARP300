@@ -80,6 +80,7 @@ void DeviceLink::requestValue (int domain, int param, bool quiet)
 
 void DeviceLink::requestValueString (int domain, int param, bool longForm)
 {
+    if (! proto::stringRequestSupported (domain, longForm)) return; // would raise an error on the 300
     request (domain, longForm ? proto::OpValueLong : proto::OpValueShort, param, true);
 }
 
