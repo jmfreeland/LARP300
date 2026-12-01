@@ -334,9 +334,12 @@ void Larp300Processor::onDeviceMessage (const P& p)
             {
                 const int k = DeviceLink::key (p.domain, param);
                 auto it = structural.find (k);
-                const bool changed = it != structural.end() && it->second != p.value;
+                const bool first = it == structural.end();
+                const bool changed = ! first && it->second != p.value;
                 structural[k] = p.value;
                 if (changed) scheduleResync (600);
+                else if (first && p.domain == Setup && param == 12 && p.value > 0)
+                    link.request (EffectB, proto::OpActiveEffect);   // resync could not ask yet
             }
             break;
         }

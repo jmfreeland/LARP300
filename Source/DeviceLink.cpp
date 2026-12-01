@@ -53,6 +53,7 @@ bool DeviceLink::hasOutput() const
 void DeviceLink::sendParam (int domain, int param, int value)
 {
     setLocalValue (domain, param, value, true);
+    if (! reachable (domain)) return;
     {
         const juce::ScopedLock sl (queueLock);
         const int k = key (domain, param);
@@ -62,13 +63,23 @@ void DeviceLink::sendParam (int domain, int param, int value)
     wake.signal();
 }
 
+bool DeviceLink::reachable (int domain) const
+{
+    if (domain != 4 && domain != 6) return true;                 // Effect B, Mod B
+    const juce::ScopedLock sl (modelLock);
+    auto it = model.values.find (key (2, 12));                   // Setup 12 = machine config
+    return it != model.values.end() && it->second > 0;
+}
+
 void DeviceLink::request (int domain, int opcode, int arg, bool withArg)
 {
+    if (! reachable (domain)) return;
     sendRaw (proto::request (sysChannel.load(), domain, opcode, arg, withArg));
 }
 
 void DeviceLink::requestValue (int domain, int param, bool quiet)
 {
+    if (! reachable (domain)) return;
     {
         const juce::ScopedLock sl (modelLock);
         valueRequestFifo.push_back (key (domain, param));

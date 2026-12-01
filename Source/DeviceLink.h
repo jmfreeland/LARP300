@@ -79,6 +79,9 @@ private:
     void run() override;
     void handleAsyncUpdate() override;
     void transmit (const juce::MidiMessage& m, bool quiet);
+    // Effect B / Mod B exist only in a split config. In Single (or before the config is known) the
+    // 300 ignores requests to them and shows "MIDI GENERAL ERROR", so they are not sent.
+    bool reachable (int domain) const;
     void apply (const m300::proto::Parsed& p);
 
     juce::String inId, outId;

@@ -46,7 +46,8 @@ std::vector<juce::MidiMessage> nrpn (int midiCh, int domain, int param, int valu
 
 bool stringRequestSupported (int domain, bool longForm)
 {
-    return domain == 3 || domain == 4 || (domain == 2 && ! longForm);
+    juce::ignoreUnused (longForm);
+    return domain == 3 || domain == 4;
 }
 
 std::vector<u8> denibblize (const u8* d, int n)

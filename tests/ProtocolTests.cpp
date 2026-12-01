@@ -165,8 +165,8 @@ int main()
     {
         CHECK (proto::stringRequestSupported (EffectA, false));
         CHECK (proto::stringRequestSupported (EffectB, true));
-        CHECK (proto::stringRequestSupported (Setup, false));
-        CHECK (! proto::stringRequestSupported (Setup, true));     // Setup 13 long: never answered
+        CHECK (! proto::stringRequestSupported (Setup, false));    // only 5 of 20 answer on the unit
+        CHECK (! proto::stringRequestSupported (Setup, true));
         CHECK (! proto::stringRequestSupported (Run, false));      // Run 2 short: MIDI GENERAL ERROR on the unit
         CHECK (! proto::stringRequestSupported (Utility, false));
         CHECK (! proto::stringRequestSupported (ModA, false));
@@ -183,6 +183,28 @@ int main()
         link.requestValueString (EffectA, 0, false);
         pump (200);
         CHECK_EQ (link.snapshot().txCount, 1);
+    });
+
+    test ("link: no Effect B / Mod B traffic unless the 300 is in a split config", []
+    {
+        DeviceLink link;
+        link.request (EffectB, proto::OpActiveEffect);         // config unknown
+        link.requestValue (EffectB, 0);
+        link.sendParam (ModB, 3, 10);
+        pump (200);
+        CHECK_EQ (link.snapshot().txCount, 0);
+        link.injectIncoming (msg (fixtures::setup12Reply));    // config 0 = single
+        pump (50);
+        link.request (EffectB, proto::OpActiveEffect);
+        pump (200);
+        CHECK_EQ (link.snapshot().txCount, 0);
+        auto dual = fixtures::setup12Reply; dual[6] = 1;       // config 1 = dual mono
+        link.injectIncoming (msg (dual));
+        pump (50);
+        link.request (EffectB, proto::OpActiveEffect);
+        link.request (EffectA, proto::OpActiveEffect);
+        pump (200);
+        CHECK_EQ (link.snapshot().txCount, 2);
     });
 
     // ------------------------------------------------------------ link + processor

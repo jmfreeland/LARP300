@@ -31,8 +31,8 @@ juce::MidiMessage deviceInquiry (int sysCh);
 std::vector<juce::MidiMessage> nrpn (int midiCh, int domain, int param, int value);
 
 // Whether the 300 answers a name/value string request for this domain. The spec allows them for
-// Effect A/B (domains 3, 4) only; a V3 unit also answers short Setup (2) strings. Any other string
-// request goes unanswered AND makes the 300 show "MIDI GENERAL ERROR" (verified with Run 2).
+// Effect A/B (domains 3, 4) only. A V3 unit answers just 5 of 20 Setup params and no Run/Utility
+// ones; every unanswered request makes the 300 show "MIDI GENERAL ERROR" (verified with Run 2).
 bool stringRequestSupported (int domain, bool longForm);
 
 // ---- Parsing ---------------------------------------------------------------
