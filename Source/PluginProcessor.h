@@ -1,7 +1,10 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <deque>
+#include <set>
 #include "DeviceLink.h"
 #include "M300Data.h"
+#include "PresetLibrary.h"
 
 class Larp300Processor : public juce::AudioProcessor,
                          private juce::AudioProcessorParameter::Listener,
@@ -48,6 +51,17 @@ public:
     // Persisted editor UI state
     int uiMachine = 0;
 
+    // ---- Local preset library ------------------------------------------------
+    m300::PresetLibrary library;
+    // Read the 300's whole running state (setup, mod, effect params) into a UserPreset. Async: `done`
+    // runs on the message thread with ok = false if the unit did not answer. One capture at a time.
+    void capture (std::function<void (bool ok, m300::UserPreset)> done);
+    bool capturing() const { return cap.active; }
+    juce::StringArray captureMissing() const { return cap.missingNames; } // last capture's unanswered params
+    // Load a saved preset onto the 300: base setup, then config/effects, then every value.
+    void recall (const m300::UserPreset&);
+    bool recalling() const { return ! recallSteps.empty(); }
+
 private:
     struct Mapped
     {
@@ -78,6 +92,22 @@ private:
     int algOverride[2] { -1, -1 };
     std::map<int, int> structural;     // last seen setup / config / effect selections (resync on change)
     double nextKeepalive = 0;
+
+    struct Capture
+    {
+        bool active = false;
+        double deadline = 0, lastReply = 0;
+        std::set<int> expected;          // ParamValue keys still awaited
+        bool wantEffect[2] { false, false };
+        m300::UserPreset preset;
+        std::function<void (bool, m300::UserPreset)> done;
+        juce::StringArray missingNames;
+    } cap;
+    void captureReply (const m300::proto::Parsed&);
+    void finishCapture();
+
+    std::deque<std::function<int()>> recallSteps;  // each returns ms to wait before the next
+    double recallDue = 0;
     static constexpr double kKeepaliveMs = 5000; // the 300 sends nothing unprompted; poll so ONLINE stays true
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Larp300Processor)

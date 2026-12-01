@@ -51,9 +51,45 @@ void test (const char* name, std::function<void()> fn)
 }
 } // namespace
 
+namespace
+{
+// value reply as the 300 sends it: F0 06 03 20 1d pp LSB MSB F7
+juce::MidiMessage valueReply (int domain, int param, int value)
+{
+    const fixtures::Bytes b { 0xF0, 0x06, 0x03, 0x20, (juce::uint8) (0x10 | domain), (juce::uint8) param,
+                              (juce::uint8) (value & 0x7F), (juce::uint8) ((value >> 7) & 0x7F), 0xF7 };
+    return msg (b);
+}
+
+// Param Sets the link transmitted (observed through the host MIDI route), in order: key -> value
+std::vector<std::pair<int, int>> sentSets (DeviceLink& link)
+{
+    juce::MidiBuffer buf;
+    link.popHostMessages (buf);
+    std::vector<std::pair<int, int>> out;
+    for (const auto meta : buf)
+    {
+        const auto m = meta.getMessage();
+        const auto* d = m.getRawData();
+        if (m.getRawDataSize() == 9 && d[0] == 0xF0 && d[3] >> 4 == 2 && d[4] >> 4 == 0)   // class 2, subclass 0 = set
+            out.push_back ({ DeviceLink::key (d[4] & 0x0F, d[5]), (d[6] << 7) | d[7] });     // MSB first
+    }
+    return out;
+}
+
+juce::File tempRoot()
+{
+    static const juce::File f = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                    .getChildFile ("LARP300Tests-" + juce::String (juce::Time::currentTimeMillis()));
+    return f;
+}
+} // namespace
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
+    // never read or write the real preset library
+    setenv ("LARP300_LIBRARY_ROOT", tempRoot().getChildFile ("default").getFullPathName().toRawUTF8(), 1);
 
     // ------------------------------------------------------------ encoding
     test ("encode: requests match bytes the 300 answered", []
@@ -283,6 +319,170 @@ int main()
         auto* soft = proc.apvts.getParameter ("softknob");
         CHECK_EQ (juce::roundToInt (mix->convertFrom0to1 (mix->getValue())), 127);
         CHECK_EQ (juce::roundToInt (soft->convertFrom0to1 (soft->getValue())), 127);
+    });
+
+    // ------------------------------------------------------------ local library
+    test ("library: saved preset survives a round trip through disk", []
+    {
+        const auto root = tempRoot().getChildFile ("roundtrip");
+        PresetLibrary lib (root);
+        CHECK (lib.presets().empty());
+        UserPreset p;
+        p.name = "Big / Wash: test";          // characters that are illegal in file names
+        p.notes = "line one\nline \"two\"";
+        p.baseSetup = 4; p.config = 1; p.effA = 50; p.effB = 51; p.algA = 1; p.algB = 3;
+        p.values[DeviceLink::key (Setup, 7)] = 127;
+        p.values[DeviceLink::key (EffectA, 10)] = 300;     // > 127: needs both wire bytes
+        p.values[DeviceLink::key (EffectB, 0)] = 5;
+        p.values[DeviceLink::key (ModA, 2)] = 255;
+        const auto f = lib.save (p);
+        CHECK (f.existsAsFile());
+        CHECK (f.isAChildOf (lib.directory()));
+
+        PresetLibrary again (root);                        // fresh read from disk
+        CHECK_EQ ((int) again.presets().size(), 1);
+        if (again.presets().empty()) return;
+        const auto& q = again.presets()[0];
+        CHECK_EQ (q.name, p.name);
+        CHECK_EQ (q.notes, p.notes);
+        CHECK_EQ (q.baseSetup, 4);  CHECK_EQ (q.config, 1);
+        CHECK_EQ (q.effA, 50);      CHECK_EQ (q.effB, 51);
+        CHECK_EQ (q.algA, 1);       CHECK_EQ (q.algB, 3);
+        CHECK (q.values == p.values);
+        CHECK_EQ (q.count (EffectA) + q.count (EffectB), 2);
+
+        UserPreset dup = p;                                // same name: new file, not an overwrite
+        dup.file = juce::File();
+        lib.save (dup);
+        CHECK_EQ ((int) lib.presets().size(), 2);
+        CHECK (lib.rename (lib.presets()[0], "Renamed"));
+        CHECK (lib.presets()[(size_t) lib.indexOf (lib.presets()[0].file)].name.isNotEmpty());
+        bool found = false;
+        for (auto& x : lib.presets()) found = found || x.name == "Renamed";
+        CHECK (found);
+
+        // files that are not presets are ignored
+        lib.directory().getChildFile ("junk.json").replaceWithText ("{\"hello\": 1}");
+        lib.scan();
+        CHECK_EQ ((int) lib.presets().size(), 2);
+        root.deleteRecursively();
+    });
+
+    test ("library: favorites persist and follow deletes", []
+    {
+        const auto root = tempRoot().getChildFile ("favs");
+        {
+            PresetLibrary lib (root);
+            lib.setFavorite (PresetLibrary::setupKey (305), true);
+            lib.toggleFavorite (PresetLibrary::effectKey (615));
+            lib.toggleFavorite (PresetLibrary::effectKey (101));
+            lib.toggleFavorite (PresetLibrary::effectKey (101));   // off again
+        }
+        PresetLibrary lib (root);
+        lib.useTrash = false;
+        CHECK (lib.isFavorite ("S305"));
+        CHECK (lib.isFavorite ("E615"));
+        CHECK (! lib.isFavorite ("E101"));
+        CHECK (! lib.isFavorite ("S615"));                // setups and effects do not collide
+
+        UserPreset p; p.name = "Fav"; p.baseSetup = 0;
+        lib.save (p);
+        const auto k = PresetLibrary::userKey (lib.presets()[0]);
+        lib.setFavorite (k, true);
+        CHECK (PresetLibrary (root).isFavorite (k));
+        CHECK (lib.remove (lib.presets()[0]));
+        CHECK (! PresetLibrary (root).isFavorite (k));
+        root.deleteRecursively();
+    });
+
+    test ("processor: capture reads the whole running state", []
+    {
+        Larp300Processor proc;
+        auto& link = proc.link;
+        link.injectIncoming (msg (fixtures::setup12Reply));            // Single
+        pump (50);
+
+        bool called = false, okay = false;
+        UserPreset got;
+        proc.capture ([&] (bool ok, UserPreset p) { called = true; okay = ok; got = p; });
+        CHECK (proc.capturing());
+
+        // answer like the unit: Run 0, every Setup + Mod A param, then the Effect A bulk
+        link.injectIncoming (valueReply (Run, 0, 4));
+        for (auto& kv : setupParams())
+            link.injectIncoming (valueReply (Setup, kv.first, kv.first == 12 ? 0 : kv.first == 13 ? 4 : kv.first + 100));
+        for (auto& kv : modParams()) link.injectIncoming (valueReply (ModA, kv.first, kv.first + 1));
+        link.injectIncoming (msg (fixtures::effABulkReply));
+        pump (200);
+
+        CHECK (called);
+        CHECK (okay);
+        CHECK (! proc.capturing());
+        CHECK_EQ (got.baseSetup, 4);
+        CHECK_EQ (got.config, 0);
+        CHECK_EQ (got.effA, 4);
+        CHECK_EQ (got.effB, -1);                                       // not meaningful in Single
+        CHECK_EQ (got.algA, 0);
+        CHECK_EQ (got.value (Setup, 7), 107);
+        CHECK_EQ (got.value (Setup, 22), 122);                         // patch 1 scale
+        CHECK_EQ (got.value (Setup, 12), -1);                          // config/effects kept as fields, not values
+        CHECK_EQ (got.count (Setup), (int) setupParams().size() - 3);
+        CHECK_EQ (got.count (ModA), (int) modParams().size());
+        CHECK_EQ (got.count (ModB), 0);                                // Single: never asked
+        CHECK_EQ (got.count (EffectA), (int) algorithm (0)->params.size());
+        CHECK_EQ (got.value (EffectA, 10), 170);
+        CHECK (proc.captureMissing().isEmpty());
+    });
+
+    test ("processor: capture gives up when the 300 stops answering", []
+    {
+        Larp300Processor proc;
+        proc.link.injectIncoming (msg (fixtures::setup12Reply));
+        pump (50);
+        bool called = false, okay = true;
+        proc.capture ([&] (bool ok, UserPreset) { called = true; okay = ok; });
+        proc.link.injectIncoming (valueReply (Run, 0, 4));               // one reply, then silence
+        pump (2200);
+        CHECK (called);
+        CHECK (! okay);
+        CHECK (proc.captureMissing().contains ("Active Effect A"));
+        CHECK (proc.captureMissing().contains ("Setup 7"));
+    });
+
+    test ("processor: recall loads the base setup, then config, effects and values", []
+    {
+        Larp300Processor proc;
+        auto& link = proc.link;
+        link.routeViaHost = true;                                      // observe what is transmitted
+        link.injectIncoming (msg (fixtures::setup12Reply));
+        pump (50);
+        sentSets (link);
+
+        UserPreset p;
+        p.name = "t"; p.baseSetup = 4; p.config = 1; p.effA = 50; p.effB = 51; p.algA = 1; p.algB = 1;
+        p.values[DeviceLink::key (Setup, 7)] = 100;
+        p.values[DeviceLink::key (EffectA, 2)] = 300;
+        p.values[DeviceLink::key (EffectB, 3)] = 7;
+        proc.recall (p);
+        CHECK (proc.recalling());
+        pump (5000);
+        CHECK (! proc.recalling());
+
+        const auto sets = sentSets (link);
+        auto at = [&sets] (int d, int n) { for (size_t i = 0; i < sets.size(); ++i)
+                                               if (sets[i].first == DeviceLink::key (d, n)) return (int) i;
+                                           return -1; };
+        auto val = [&sets, &at] (int d, int n) { const int i = at (d, n); return i < 0 ? -1 : sets[(size_t) i].second; };
+        CHECK_EQ (val (Run, 0), 4);
+        CHECK_EQ (val (Setup, 12), 1);
+        CHECK_EQ (val (Setup, 13), 50);
+        CHECK_EQ (val (Setup, 14), 51);
+        CHECK_EQ (val (Setup, 7), 100);
+        CHECK_EQ (val (EffectA, 2), 300);
+        CHECK_EQ (val (EffectB, 3), 7);                                // split config reached before B values
+        CHECK (at (Run, 0) < at (Setup, 12));
+        CHECK (at (Setup, 12) < at (Setup, 13));
+        CHECK (at (Setup, 13) < at (EffectA, 2));
     });
 
     std::cout << "\n" << (checks - failures) << "/" << checks << " checks passed\n";

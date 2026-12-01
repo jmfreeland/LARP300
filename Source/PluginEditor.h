@@ -112,6 +112,7 @@ private:
 public:
     void showBrowser (bool show, bool setups = true);
     void browseTo (bool setups, int index) { browser.select (setups, index); }
+    void browseLibrary (int index = 0) { showBrowser (true); browser.select (PresetBrowser::Tab::Library, index); }
 private:
 
     Larp300Processor& proc;

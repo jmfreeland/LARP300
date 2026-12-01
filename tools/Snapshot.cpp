@@ -17,12 +17,17 @@ int main (int argc, char** argv)
     for (int i = 0; i < 12; ++i) proc->link.setLocalValue (m300::EffectA, i, vals[i], true);
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc->createEditor());
     ed->setSize (Larp300Editor::kW, Larp300Editor::kH);
-    // optional 3rd arg: "setups" / "effects" renders with the preset browser open
+    // optional 3rd arg: "setups" / "effects" / "library" renders with the preset browser open
     if (argc > 3)
         if (auto* le = dynamic_cast<Larp300Editor*> (ed.get()))
         {
-            le->showBrowser (true, juce::String (argv[3]) != "effects");
-            if (argc > 4) le->browseTo (juce::String (argv[3]) != "effects", juce::String (argv[4]).getIntValue());
+            const juce::String which (argv[3]);
+            if (which == "library") le->browseLibrary (argc > 4 ? juce::String (argv[4]).getIntValue() : 0);
+            else
+            {
+                le->showBrowser (true, which != "effects");
+                if (argc > 4) le->browseTo (which != "effects", juce::String (argv[4]).getIntValue());
+            }
         }
     for (int i = 0; i < 5; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
     auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, scale);

@@ -991,7 +991,7 @@ void Larp300Editor::showBrowser (bool show, bool setups)
     if (show)
     {
         if (logBtn.getToggleState()) { logBtn.setToggleState (false, juce::dontSendNotification); logView.setVisible (false); }
-        browser.showSetups (setups);
+        browser.open (setups);
         browser.setVisible (true);
         browser.toFront (true);
     }

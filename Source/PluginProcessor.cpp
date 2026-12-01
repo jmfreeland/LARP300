@@ -233,6 +233,21 @@ void Larp300Processor::timerCallback()
 
     if (resyncDue > 0 && t >= resyncDue) { resyncDue = 0; resync(); }
 
+    if (cap.active)
+    {
+        const bool complete = cap.expected.empty() && ! cap.wantEffect[0] && ! cap.wantEffect[1];
+        const bool stalled = t - cap.lastReply > 1500.0;      // the 300 stopped answering
+        if (complete || stalled || t >= cap.deadline) finishCapture();
+    }
+
+    while (! recallSteps.empty() && t >= recallDue)
+    {
+        auto step = std::move (recallSteps.front());
+        recallSteps.pop_front();
+        recallDue = t + step();
+        if (recallDue > t) break;
+    }
+
     // Keepalive: the 300 never transmits on its own, so poll the current setup. This keeps the
     // ONLINE indicator alive and catches front-panel setup changes even with automation OFF.
     if (t >= nextKeepalive)
@@ -321,6 +336,7 @@ void Larp300Processor::pushFromDevice (int domain, int param, int value)
 
 void Larp300Processor::onDeviceMessage (const P& p)
 {
+    if (cap.active) captureReply (p);
     switch (p.kind)
     {
         case P::ParamValue:
@@ -349,6 +365,148 @@ void Larp300Processor::onDeviceMessage (const P& p)
             break;
         default: break;
     }
+}
+
+// ---------------------------------------------------------------- Local library
+void Larp300Processor::capture (std::function<void (bool, UserPreset)> done)
+{
+    if (cap.active) { if (done) done (false, {}); return; }
+    cap.active = true;
+    cap.done = std::move (done);
+    cap.expected.clear();
+    cap.missingNames.clear();
+    cap.preset = {};
+    const double t = nowMs();
+    cap.lastReply = t;
+    cap.deadline = t + 8000;
+
+    // Effect B / Mod B exist only in a split config (asking in Single raises MIDI GENERAL ERROR)
+    const bool split = link.getValue (Setup, 12, 0) > 0;
+    auto ask = [this] (int d, int p) { cap.expected.insert (DeviceLink::key (d, p)); link.requestValue (d, p, true); };
+    ask (Run, 0);
+    for (auto& kv : setupParams()) ask (Setup, kv.first);
+    for (auto& kv : modParams()) ask (ModA, kv.first);
+    if (split) for (auto& kv : modParams()) ask (ModB, kv.first);
+    cap.wantEffect[0] = true;
+    cap.wantEffect[1] = split;
+    link.request (EffectA, proto::OpActiveEffect);
+    if (split) link.request (EffectB, proto::OpActiveEffect);
+    link.addLog ("== capturing " + juce::String ((int) cap.expected.size()) + " values + active effect"
+                 + juce::String (split ? "s" : ""));
+}
+
+void Larp300Processor::captureReply (const P& p)
+{
+    if (p.kind == P::ParamValue && p.param >= 0)
+    {
+        const int k = DeviceLink::key (p.domain, p.param);
+        if (cap.expected.erase (k) == 0) return;
+        cap.preset.values[k] = p.value;
+        cap.lastReply = nowMs();
+    }
+    else if (p.kind == P::ActiveEffect && (p.domain == EffectA || p.domain == EffectB))
+    {
+        const int m = p.domain - EffectA;
+        if (! cap.wantEffect[m]) return;
+        cap.wantEffect[m] = false;
+        cap.lastReply = nowMs();
+        (m == 0 ? cap.preset.algA : cap.preset.algB) = p.algorithm;
+        // Only parameters the algorithm defines: setting an undefined one is an error on the 300.
+        if (auto* alg = algorithm (p.algorithm))
+            for (auto& d : alg->params)
+                if (juce::isPositiveAndBelow (d.num, (int) p.paramValues.size()))
+                    cap.preset.values[DeviceLink::key (p.domain, d.num)] = p.paramValues[(size_t) d.num];
+    }
+}
+
+void Larp300Processor::finishCapture()
+{
+    auto& pr = cap.preset;
+    for (int k : cap.expected)
+    {
+        const int d = k >> 8, n = k & 0xFF;
+        const char* dn[] { "Util", "Run", "Setup", "EffA", "EffB", "ModA", "ModB" };
+        cap.missingNames.add (juce::String (juce::isPositiveAndBelow (d, 7) ? dn[d] : "?") + " " + juce::String (n));
+    }
+    for (int m = 0; m < 2; ++m) if (cap.wantEffect[m]) cap.missingNames.add (m == 0 ? "Active Effect A" : "Active Effect B");
+
+    auto take = [&pr] (int d, int n) { auto it = pr.values.find (DeviceLink::key (d, n)); int v = -1;
+                                       if (it != pr.values.end()) { v = it->second; pr.values.erase (it); } return v; };
+    pr.baseSetup = take (Run, 0);
+    pr.config = juce::jmax (0, take (Setup, 12));
+    pr.effA = take (Setup, 13);
+    pr.effB = take (Setup, 14);
+    if (pr.config == 0) pr.effB = -1;
+
+    // Must have: where to start from, what runs, and the effect parameters.
+    const bool ok = pr.baseSetup >= 0 && pr.effA >= 0 && pr.algA >= 0 && ! cap.wantEffect[0];
+    link.addLog ("== capture " + juce::String (ok ? "complete: " : "FAILED: ") + juce::String ((int) pr.values.size())
+                 + " values" + (cap.missingNames.isEmpty() ? juce::String() : ", no reply for " + cap.missingNames.joinIntoString (", ")));
+    cap.active = false;
+    auto done = std::move (cap.done);
+    cap.done = nullptr;
+    if (done) done (ok, pr);
+}
+
+void Larp300Processor::recall (const UserPreset& preset)
+{
+    if (preset.baseSetup < 0) return;
+    recallSteps.clear();
+    const auto p = preset;
+
+    // 1. load the base setup; forget what we knew of config/effects so step 2 compares fresh replies
+    recallSteps.push_back ([this, p]
+    {
+        link.addLog ("== recall '" + p.name + "' over " + setupLabel (p.baseSetup));
+        // Always send it, even when that setup is already running: it discards edits on the unit
+        // so the values below land on a known base. (userSet would skip an unchanged value.)
+        link.sendParam (Run, 0, p.baseSetup);
+        pushFromDevice (Run, 0, p.baseSetup);            // host parameter follows, without an echo
+        structural[DeviceLink::key (Run, 0)] = p.baseSetup;
+        for (int n : { 12, 13, 14 }) link.setLocalValue (Setup, n, -1);
+        scheduleResync (700);                            // re-reads config / effects for steps 2-3
+        return 1500;
+    });
+    // 2. config, if the snapshot changed it from the base setup's
+    recallSteps.push_back ([this, p]
+    {
+        if (link.getValue (Setup, 12, -1) == p.config) return 0;
+        link.sendParam (Setup, 12, p.config);          // (sendParam also updates the local model)
+        for (int n : { 13, 14 }) { link.setLocalValue (Setup, n, -1); link.requestValue (Setup, n); }
+        return 1200;
+    });
+    // 3. effect selections
+    recallSteps.push_back ([this, p]
+    {
+        bool sent = false;
+        auto pick = [&] (int n, int v)
+        {
+            if (v < 0 || link.getValue (Setup, n, -1) == v) return;
+            link.sendParam (Setup, n, v);
+            sent = true;
+        };
+        pick (13, p.effA);
+        if (p.config > 0) pick (14, p.effB);
+        return sent ? 1200 : 0;
+    });
+    // 4. every captured value
+    recallSteps.push_back ([this, p]
+    {
+        // Setup, then Mod, then Effect: setting a patch re-applies it to its destination, so the
+        // effect parameters go last or a patch would overwrite them.
+        int n = 0;
+        for (int d : { (int) Setup, (int) ModA, (int) ModB, (int) EffectA, (int) EffectB })
+        {
+            if (p.config == 0 && (d == EffectB || d == ModB)) continue;
+            for (auto& [k, v] : p.values)
+                if ((k >> 8) == d) { link.sendParam (d, k & 0xFF, v); ++n; }
+        }
+        link.addLog ("== recall sent " + juce::String (n) + " values");
+        return 400;
+    });
+    // 5. read everything back so the console and host parameters follow
+    recallSteps.push_back ([this] { scheduleResync (600); return 0; });
+    recallDue = 0;
 }
 
 // ---------------------------------------------------------------- State

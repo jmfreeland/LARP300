@@ -31,11 +31,13 @@ Run only one instance per 300.
     cmake --build build --config Release --target LARP300Tests LARP300HwTest
     ctest --test-dir build -C Release                  # offline: parser/encoder vs bytes captured from a real 300
     build/LARP300HwTest_artefacts/Release/LARP300HwTest --list
-    build/LARP300HwTest_artefacts/Release/LARP300HwTest --port 10 --ch 1 [--tables] [--write] [--nrpn]
+    build/LARP300HwTest_artefacts/Release/LARP300HwTest --port 10 --ch 1 [--tables] [--write] [--nrpn] [--library]
 
 `LARP300HwTest` runs the real processor against the unit: inquiry, resync, single reads vs the bulk
 dump, value strings, idle keepalive. `--tables` compares every limit the 300 reports with M300Data;
 `--write` nudges one small and one wide-range Effect A parameter by one step and restores them.
+`--library` captures the running state the way SAVE CURRENT does; with `--write` it edits one effect
+parameter, captures, recalls the snapshot, re-captures, compares all values, then restores the edit.
 New reply captures (`--verbose` prints the log) go in `tests/Fixtures.h`.
 
 ## Using the console
@@ -53,6 +55,25 @@ New reply captures (`--verbose` prints the log) go in `tests/Fixtures.h`.
 Clicking the main display lets you override the detected algorithm (useful for effects loaded
 from registers if auto-detection fails). Keyboard: digits, Return, Esc, P/PgDn (page),
 arrows (select / nudge, Shift = ×10), Tab (MACH).
+
+## Preset browser, favorites and saved presets
+
+BROWSE (or B) opens the browser. SETUPS and EFFECTS list the factory presets with the manual's
+descriptions. SAVED lists presets saved on this computer. Tab cycles the three tabs. Type to search.
+
+- **Favorites:** click the star at the right of a row (or in the detail pane, or press Cmd+D).
+  The star next to the tabs shows favorites only.
+- **SAVE CURRENT** (Cmd+S) reads the 300's running state and saves it to the library: the setup
+  it is based on, config, effect selections, every Setup and Mod parameter, and every parameter of
+  the running effect(s). That is about 70 values, read in about a second.
+- **RECALL** loads the base setup (discarding edits on the unit), sets config and effects if they
+  differ, then sends every saved value. Mod patches go before effect parameters so a patch can't
+  overwrite them. Verified on the hardware with `LARP300HwTest --library --write`.
+- Files are plain JSON in `~/Library/Application Support/LARP300/Library/`, one per preset, so
+  they can be copied, backed up or put under version control. Favorites are in `favorites.json`
+  next to that folder. Set `LARP300_LIBRARY_ROOT` to use a different folder.
+- Saved presets live on the computer, not in the 300's registers. A preset based on a register
+  (REG 1-50) needs that register to still hold the same thing when you recall it.
 
 ## DAW automation
 

@@ -6,6 +6,7 @@
 //
 //   --write    also change one Effect A parameter by one step, verify it, then restore it
 //   --nrpn     run the write check using NRPN instead of SysEx
+//   --library  capture the running state like SAVE CURRENT; with --write, also recall it and re-capture
 //   --tables   compare every Effect A / Setup parameter limit the 300 reports with M300Data
 //   --soak N   seconds to idle while checking the unit stays ONLINE (default 25, 0 = skip)
 //   --verbose  print the full MIDI log at the end (paste replies into tests/Fixtures.h)
@@ -58,7 +59,7 @@ int main (int argc, char** argv)
     {
         for (int i = 0; i < ins.size(); ++i)  std::cout << "IN  " << i << ": " << ins[i].name << "  [" << ins[i].identifier << "]\n";
         for (int i = 0; i < outs.size(); ++i) std::cout << "OUT " << i << ": " << outs[i].name << "  [" << outs[i].identifier << "]\n";
-        if (! args.contains ("--list")) std::cout << "\nusage: LARP300HwTest --port N | --in N --out N  [--ch 1-16] [--write] [--nrpn] [--tables] [--soak S] [--verbose]\n";
+        if (! args.contains ("--list")) std::cout << "\nusage: LARP300HwTest --port N | --in N --out N  [--ch 1-16] [--write] [--nrpn] [--tables] [--library] [--soak S] [--verbose]\n";
         return args.contains ("--list") ? 0 : 2;
     }
     if (! juce::isPositiveAndBelow (inIdx, ins.size()) || ! juce::isPositiveAndBelow (outIdx, outs.size()))
@@ -218,6 +219,75 @@ int main (int argc, char** argv)
                            + "  <-- fix by hand on the 300");
             }
             link.useNrpn = false;
+        }
+    }
+
+    // 7b. local library: capture (SAVE CURRENT) and recall -----------------------------------
+    if (args.contains ("--library"))
+    {
+        auto captureNow = [&] (UserPreset& out)
+        {
+            bool done = false, ok = false;
+            const auto t0 = juce::Time::getMillisecondCounter();
+            proc.capture ([&] (bool good, UserPreset p) { done = true; ok = good; out = p; });
+            waitFor ([&] { return done; }, 12000);
+            const auto ms = juce::Time::getMillisecondCounter() - t0;
+            if (! done) { fail ("capture never finished"); return false; }
+            const auto miss = proc.captureMissing();
+            if (ok) pass ("capture: " + juce::String ((int) out.values.size()) + " values in " + juce::String ((int) ms) + " ms  (setup "
+                          + juce::String (out.count (Setup)) + ", mod " + juce::String (out.count (ModA) + out.count (ModB)) + ", effect "
+                          + juce::String (out.count (EffectA) + out.count (EffectB)) + "), base " + setupLabel (out.baseSetup));
+            else fail ("capture failed");
+            if (! miss.isEmpty()) warn ("no reply for " + juce::String (miss.size()) + ": " + miss.joinIntoString (", "));
+            return ok;
+        };
+        // With --write, first move one effect parameter off its stored value, so the snapshot
+        // differs from the base setup and recall has something real to restore.
+        const ParamDef* nudge = nullptr;
+        int nudgeOrig = -1;
+        if (args.contains ("--write") && alg != nullptr)
+            for (auto& d : alg->params)
+                if (d.fmt == Fmt::Raw && d.max >= 8 && (nudgeOrig = link.getValue (EffectA, d.num, -1)) >= 0) { nudge = &d; break; }
+        if (nudge != nullptr)
+        {
+            proc.userSet (EffectA, nudge->num, nudgeOrig + (nudgeOrig + 3 <= nudge->max ? 3 : -3));
+            pump (500);
+            info ("nudged " + nudge->shortName + " " + juce::String (nudgeOrig) + " -> " + juce::String (link.getValue (EffectA, nudge->num)));
+        }
+        UserPreset first;
+        if (captureNow (first) && args.contains ("--write"))
+        {
+            // Recall what was just captured: the unit should end up exactly where it was.
+            proc.recall (first);
+            waitFor ([&] { return ! proc.recalling(); }, 15000);
+            pump (2500);                                    // final resync
+            UserPreset second;
+            if (captureNow (second))
+            {
+                juce::StringArray diffs;
+                if (second.baseSetup != first.baseSetup) diffs.add ("base setup");
+                if (second.config != first.config) diffs.add ("config");
+                if (second.effA != first.effA || second.effB != first.effB) diffs.add ("effect select");
+                for (auto& [k, v] : first.values)
+                {
+                    const int w = second.value (k >> 8, k & 0xFF, -1);
+                    if (w != v) diffs.add (juce::String (k >> 8) + "/" + juce::String (k & 0xFF) + " " + juce::String (v) + "->" + juce::String (w));
+                }
+                if (diffs.isEmpty()) pass ("recall round trip: all " + juce::String ((int) first.values.size()) + " values identical");
+                else fail ("recall round trip differs: " + diffs.joinIntoString (", "));
+                if (nudge != nullptr && second.value (EffectA, nudge->num) == first.value (EffectA, nudge->num))
+                    pass ("recall restored the edited " + nudge->shortName + " (" + juce::String (first.value (EffectA, nudge->num)) + ")");
+            }
+        }
+        if (nudge != nullptr)
+        {
+            proc.userSet (EffectA, nudge->num, nudgeOrig);
+            pump (500);
+            link.requestValue (EffectA, nudge->num);
+            pump (400);
+            if (link.getValue (EffectA, nudge->num) == nudgeOrig) pass ("put " + nudge->shortName + " back to " + juce::String (nudgeOrig));
+            else fail (nudge->shortName + " is " + juce::String (link.getValue (EffectA, nudge->num)) + ", was "
+                       + juce::String (nudgeOrig) + "  <-- fix by hand on the 300");
         }
     }
 
