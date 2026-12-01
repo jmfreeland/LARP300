@@ -4,3 +4,4 @@ external/
 
 # Lexicon manuals are copyrighted; keep local, do not publish
 *.pdf
+dist/
